@@ -9,6 +9,7 @@
  *   GET  status/:target             quick TCP reachability check
  *   GET  live/:target?path=/        current read-only values (Live mode)
  *   POST view/:target/:mode?next=   switch a device between modern and classic view
+ *   POST ports/:target              save optional port names for the port map {labels: {"1-1": "Roof"}}
  *   GET|POST d/:target/**           the device's pages, modernised
  *
  * :target is "host" or "host:port" and must be one of the listed devices.
@@ -39,6 +40,7 @@ function getEndpointsfpplegacyproxy()
         array('method' => 'GET', 'endpoint' => 'status/:target', 'callback' => 'fpplegacyproxy_status'),
         array('method' => 'GET', 'endpoint' => 'live/:target', 'callback' => 'fpplegacyproxy_live'),
         array('method' => 'POST', 'endpoint' => 'view/:target/:mode', 'callback' => 'fpplegacyproxy_view'),
+        array('method' => 'POST', 'endpoint' => 'ports/:target', 'callback' => 'fpplegacyproxy_ports'),
         array('method' => 'GET', 'endpoint' => 'd/:target/**', 'callback' => 'fpplegacyproxy_device_page'),
         array('method' => 'POST', 'endpoint' => 'd/:target/**', 'callback' => 'fpplegacyproxy_device_page'),
     );
@@ -89,6 +91,7 @@ function fpplegacyproxy_safe_device_fpp() { return fpplegacyproxy_guard('fpplega
 function fpplegacyproxy_safe_status() { return fpplegacyproxy_guard('fpplegacyproxy_status'); }
 function fpplegacyproxy_safe_live() { return fpplegacyproxy_guard('fpplegacyproxy_live'); }
 function fpplegacyproxy_safe_view() { return fpplegacyproxy_guard('fpplegacyproxy_view'); }
+function fpplegacyproxy_safe_ports() { return fpplegacyproxy_guard('fpplegacyproxy_ports'); }
 function fpplegacyproxy_safe_device_page() { return fpplegacyproxy_guard('fpplegacyproxy_device_page', true); }
 
 // ---------------------------------------------------------------- helpers
@@ -236,6 +239,18 @@ function fpplegacyproxy_view()
     return '';
 }
 
+function fpplegacyproxy_ports()
+{
+    $lp = new FppLegacyProxy();
+    $d = $lp->findDevice((string) params('target'));
+    if (!$d) {
+        return fpplegacyproxy_result(false, 'Unknown device');
+    }
+    $in = fpplegacyproxy_input();
+    list($ok, $msg) = $lp->savePortLabels($d['target'], $in['labels'] ?? array());
+    return fpplegacyproxy_result($ok, $msg, array('labels' => (object) $lp->portLabels($d['target'])));
+}
+
 // --------------------------------------------------------- device pages
 function fpplegacyproxy_device_page()
 {
@@ -333,6 +348,8 @@ function fpplegacyproxy_device_page()
         'classic_url' => FppLegacyProxy::API . '/view/' . $d['target'] . '/classic?next=' . rawurlencode($base),
         'modern_url' => FppLegacyProxy::API . '/view/' . $d['target'] . '/modern?next=' . rawurlencode($base),
         'theme' => $settings['themeOverride'] ?? '',
+        'ports_url' => FppLegacyProxy::API . '/ports/' . $d['target'],
+        'port_labels' => (object) $lp->portLabels($d['target']),
     );
     try {
         $res = $lp->engine('page', array('html' => FppLegacyProxy::toUtf8($resp), 'ctx' => $ctx, 'view' => $view));

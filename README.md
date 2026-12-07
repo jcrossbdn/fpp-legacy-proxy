@@ -26,6 +26,7 @@ Other controllers work through the generic engine. A page that can't be redrawn 
   - **Live** button that refreshes packet counters every 4 seconds while you test.
   - Unsaved changes are highlighted. Reboot, Restart and Firmware buttons ask for confirmation.
   - Pressing refresh after saving reloads the page instead of re-sending the command.
+- **Port map** (SanDevices E68x and DIYLEDExpress E1.31 Bridge): which outputs are in use and which universe and channels feed each one, with warnings for overlaps and duplicate universes, and optional port names.
 - **Test pattern alert:** a banner and a header badge whenever a controller's test pattern is on, with a **Turn off** button.
 - **SanDevices code dropdowns:** Test Pattern and System Command codes are picked from labelled lists instead of typed from the manual.
 - **Classic view:** the controller's own page, cleaned up. Switch per device from the ⋯ menu.
@@ -106,13 +107,38 @@ The numeric code boxes are dropdowns. The labels come from the SanDevices manual
 | 30 | Load as-shipped defaults |
 
 - To return to factory defaults while keeping the IP address, run 10, then 20, then 30.
+- A Test Pattern takes effect as soon as you pick it, with no need to press Update System Information. If you have other unsaved System changes, it asks you to save those first.
 - System Commands ask for confirmation first.
 - A value the manuals don't document is kept and shown as "(not documented)"; the plugin never changes it.
+
+### Port map
+
+SanDevices E68x controllers and the DIYLEDExpress E1.31 Bridge get a **Port map** card at the top of the modern view. It shows, a bit like the xLights visualizer:
+
+- **Each output port:** in use or off, pixel (or channel) count, and its start and end address (`U1 373 → U2 234`). Reversed outputs and null pixels are marked.
+- **Each universe slot:** a bar of the channels in use, coloured by output group. The dot is filled when the controller has received packets on that universe. With **Live** on, it turns green while packets are arriving.
+- **Things to check:**
+  - two ports on the same channels of the same universe;
+  - a universe number listed in more than one slot;
+  - an output that needs more universes than the table has;
+  - a universe a port uses that hasn't received any packets.
+- **Preview:** edit lengths, start addresses or universe numbers and the map redraws before you press Update, marked **Preview · not saved**.
+- **Port names (optional):** press **Name ports** to label outputs (for example "Roof line"). Names are stored by the plugin, not on the controller.
+
+The card starts open on desktops and closed on phones, and remembers your choice per device.
+
+How addresses are worked out:
+
+- **SanDevices:** each output in a group uses *length ÷ group size* (rounded up) × 3 channels. Universes hold 510 channels, and a run that doesn't fit continues in the next slot of the Universe table. Null pixels use no channels.
+- **E1.31 Bridge:** *Channels* is the output's channel count. Universes hold 512 channels, and a run continues in the next universe slot.
+
+The map checks its arithmetic against the End Address the controller shows. If they disagree, it says so, and the controller's numbers are the ones to trust. The map is read-only: it never changes what is sent to the controller.
 
 ### Modern and classic views
 
 - **Modern** redraws the page; **Classic** shows the controller's own page, cleaned up, with FPP's theme.
-- Set the default under **Settings** on the plugin page, or switch one device from its ⋯ menu.
+- **Modern is the default.** Change the default under **Settings** on the plugin page, or switch one device from its ⋯ menu.
+- A device switched from its ⋯ menu keeps that view. Switch it back and it follows the default again.
 - If a page can't be redrawn safely (frames, script-driven pages), it's shown in classic view automatically with a note explaining why.
 
 ### Settings
@@ -137,7 +163,7 @@ Settings are standard FPP plugin settings (saved to `config/plugin.fpp-legacy-pr
 
 ## Data and privacy
 
-- **Storage:** settings are in `config/plugin.fpp-legacy-proxy`. Devices, renames/hides of FPP devices and per-device view choices are in `plugindata/fpp-legacy-proxy/config.json`. A Reinstall keeps both; Uninstall removes both.
+- **Storage:** settings are in `config/plugin.fpp-legacy-proxy`. Devices, renames/hides of FPP devices, per-device view choices and port names are in `plugindata/fpp-legacy-proxy/config.json`. A Reinstall keeps both; Uninstall removes both.
 - **Logs:** `logs/plugin-fpp-legacy-proxy.log`.
 - **Network:** the plugin talks only to the controllers you list, or that are in FPP's Proxy Settings, on your network.
 - **Access:** like FPP's own Proxy feature, anyone who can reach FPP's web UI can reach those controllers through it.
@@ -164,6 +190,7 @@ Settings are standard FPP plugin settings (saved to `config/plugin.fpp-legacy-pr
 | `GET status/:target` | Quick reachability check |
 | `GET live/:target?path=/` | Current read-only values (Live mode) |
 | `POST view/:target/:mode` | Switch a device between modern and classic |
+| `POST ports/:target` | Save optional port names for the port map |
 | `GET/POST d/:target/**` | The device's pages |
 
 ## Development notes
@@ -176,6 +203,7 @@ Settings are standard FPP plugin settings (saved to `config/plugin.fpp-legacy-pr
 - **Error handling:** every API route runs inside `fpplegacyproxy_guard()`. An unexpected PHP error becomes a JSON error with status 500, plus a line in the plugin log. FPP's router would otherwise send it as a 200.
 - **Route names:** FPP registers its own `/plugin/:RepoName/{icon,page,privacy,releaseNotes,settings,updates,upgrade}` routes first, and their `:params` are optional, so plugin routes must avoid those names.
 - **Menu:** `menu.inc` adds one Status/Control entry and one Help entry (guidelines §9.1).
+- **Port map:** `engine/portmap.py` finds the universe-slot inputs, output rows and End Address cells and passes their control indexes to `static/portmap.js`, which does the arithmetic from the live form values. It adds no form controls. Supporting another controller means teaching `describe()` its table shape and channel rules.
 - **Device profiles:** profiles in `engine/reskin.py` (`PROFILES`) only change wording and add code dropdowns (`choices`); layout is generic. Pull requests with captured pages from other controllers are welcome.
 
 ## License

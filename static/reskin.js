@@ -84,6 +84,22 @@
     if (dirtyForms.size && !document.body.classList.contains("sp-busy")) { e.preventDefault(); e.returnValue = ""; }
   });
 
+  // ---- Settings that apply as soon as they're picked (e.g. SanDevices Test Pattern) ---
+  // Same request as picking the value and pressing the form's own button. If other
+  // fields in that form have unsaved edits, don't send them along by surprise.
+  document.addEventListener("change", (e) => {
+    const sel = e.target.closest && e.target.closest("select[data-apply-now]");
+    if (!sel || !sel.form) return;
+    const others = [...sel.form.elements].some((el) =>
+      el !== sel && original.has(el) && snap(el) !== original.get(el));
+    if (others) {
+      toast("You have other unsaved changes in this section. Press its Update button to save everything.");
+      return;
+    }
+    const submits = $$(`button[form="${sel.form.id}"][type="submit"]`);
+    sel.form.requestSubmit(submits.length === 1 ? submits[0] : undefined);
+  });
+
   // ---- Quick-pick chips (forms whose only setting is a short dropdown) ---------
   for (const i of SP.quick || []) {
     const sel = document.querySelector(`select[data-i="${i}"]`);
@@ -161,6 +177,7 @@
             el.classList.remove("sp-flash"); void el.offsetWidth; el.classList.add("sp-flash");
           }
         });
+        document.dispatchEvent(new CustomEvent("sp:live"));
         liveBtn.classList.remove("sp-err");
       } catch (_) { liveBtn.classList.add("sp-err"); }
       busy = false;

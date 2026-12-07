@@ -18,6 +18,7 @@ Design rules
 
 import html as htmllib
 import re
+import sys
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 
@@ -33,7 +34,9 @@ PROFILES = [
     {
         "match": re.compile(r"E1\.31 Bridge", re.I),
         "name": "DIYLEDExpress E1.31 Bridge",
-        "column_noun": "Output",
+        # The statistics table has one column per E1.31 universe (up to 12); the
+        # bridge has only 6 physical outputs, so these cards are universes.
+        "column_noun": "Universe",
         "titles": {  # section title overrides by detected title
             "System Settings": "Network",
             "E1.31 Packet Statistics": "Universes & Statistics",
@@ -43,7 +46,8 @@ PROFILES = [
         "match": re.compile(r"SanDevices", re.I),
         "model": re.compile(r"Model\s+(E\d+\w*)", re.I),
         "name": "SanDevices",
-        "column_noun": "Slot",
+        # One column per universe (7 multicast/unicast/Art-Net + 5 unicast/Art-Net only).
+        "column_noun": "Universe",
         "titles": {
             "System Information": "System",
             "Universe Selection and Packet Statistics": "Universes & Statistics",
@@ -65,8 +69,11 @@ PROFILES = [
                 + [(str(n), f"RGB chase: {n - 10} red, {n - 10} green, {n - 10} blue")
                    for n in range(11, 30)],
                 "test_off": "0",
-                "hint": "While a test pattern is on, the controller ignores incoming data. "
-                        "Colours may differ if the pixels aren't RGB order.",
+                # Picking a pattern saves straight away (same request as choosing it and
+                # pressing Update System Information).
+                "apply_now": True,
+                "hint": "Takes effect as soon as you pick it. While a test pattern is on, the controller "
+                        "ignores incoming data. Colours may differ if the pixels aren't RGB order.",
             },
             {
                 "button": re.compile(r"^System Command$", re.I),
@@ -639,17 +646,14 @@ class Renderer:
         empty = Cell("td")
         return [r + [empty] * (width - len(r)) for r in grid], width
 
-    def table(self, t: Table):
+    def head_info(self, t: Table):
+        """(grid, width, header rows, data rows, column labels) for a table."""
         grid, width = self.grid(t)
-        if not grid or width == 0:
-            return ""
         nh = 0
         while nh < len(grid) and all(c.tag == "th" or not (c.text() or c.ctls()) for c in grid[nh]) \
                 and any(c.tag == "th" for c in grid[nh]):
             nh += 1
         heads, data = grid[:nh], grid[nh:]
-        if not data:
-            return ""
         labels = []
         for j in range(width):
             parts = []
@@ -658,6 +662,12 @@ class Renderer:
                 if tx and tx not in parts:
                     parts.append(tx)
             labels.append(tidy_label(" ".join(parts)))
+        return grid, width, heads, data, labels
+
+    def table(self, t: Table):
+        grid, width, heads, data, labels = self.head_info(t)
+        if not grid or width == 0 or not data:
+            return ""
 
         first_is_label = all(r[0].text() and not r[0].ctls() for r in data)
         wordy = first_is_label and sum(bool(re.search(r"[A-Za-z]{3}", r[0].text())) for r in data) > len(data) / 2
@@ -720,8 +730,12 @@ class Renderer:
                     flush()
                     cur_group = labels[j]
                 num += 1
+                def row_label(r):
+                    lab = tidy_label(r[0].text())
+                    # a row named like the card ("Universe" inside "Universe 4") holds the number
+                    return f"{lab} number" if noun != "#" and lab.lower() == noun.lower() else lab
                 rows = "".join(
-                    f'<div class="sp-kv"><span class="sp-k">{E(tidy_label(r[0].text()))}</span>'
+                    f'<div class="sp-kv"><span class="sp-k">{E(row_label(r))}</span>'
                     f'<span class="sp-v">{self.items_html(r[j].items, f"{k}:{n}:{j}")}</span></div>'
                     for n, r in enumerate(data) if r[j].text() or r[j].ctls())
                 title = f"{noun} {num}" if noun != "#" else f"#{num}"
@@ -742,7 +756,10 @@ class Renderer:
                     cell = r[j]
                     has_btn = any(self.p.ctls[i].is_button for i in cell.ctls())
                     if j == cols[0] and first_is_label:
-                        title = f"{noun} {cell.text()}".strip() if len(cell.text()) <= 12 and noun else cell.text()
+                        rn = noun
+                        if re.fullmatch(r"\d+", cell.text()) and rn.endswith("s") and not rn.endswith("ss"):
+                            rn = rn[:-1]  # "Outputs" + "1" -> "Output 1"; a range like "1-1 to 1-4" stays plural
+                        title = f"{rn} {cell.text()}".strip() if len(cell.text()) <= 12 and rn else cell.text()
                         tds.append(f'<td class="sp-rowh"><span class="sp-dsk">'
                                    f'{self.items_html(cell.items, f"{k}:{n}:{j}")}</span>'
                                    f'<span class="sp-mob">{E(title)}</span></td>')
@@ -960,7 +977,8 @@ class Renderer:
         if not known:  # never change a value we don't know about
             opts.insert(0, f'<option value="{E(c.value)}" selected>{E(c.value)} – (not documented)</option>')
         hint = f'<span class="sp-hint">{E(rule["hint"])}</span>' if rule.get("hint") else ""
-        return f'<select class="sp-in sp-choice"{name}{common}>{"".join(opts)}</select>{hint}'
+        now = ' data-apply-now="1"' if rule.get("apply_now") else ""
+        return f'<select class="sp-in sp-choice"{name}{common}{now}>{"".join(opts)}</select>{hint}'
 
     TEST_BTN = re.compile(r"\btest\b", re.I)
     OFF_TEXT = re.compile(r"^\s*(off|none|disabled?|normal)\b", re.I)
@@ -1019,6 +1037,27 @@ class Renderer:
                 quick.add(cs[0].i)
         return quick
 
+    def port_map(self, ctx):
+        """Collapsible 'Port map' card (drawn by static/portmap.js), or "" if this
+        device isn't one the map understands. Read-only: adds no form controls."""
+        try:
+            import portmap
+            d = portmap.describe(self, self.prof.get("name", ""))
+        except Exception:  # a map bug must never cost the page
+            import traceback
+            traceback.print_exc(file=sys.stderr)
+            return ""
+        if not d:
+            return ""
+        d["labels"] = ctx.get("port_labels") or {}
+        d["labelsUrl"] = ctx.get("ports_url", "")
+        d["target"] = ctx.get("target", "")
+        return ('<section class="sp-card sp-wide sp-pm" id="sp-pm">'
+                '<details class="sp-pm-d" open><summary class="sp-pm-s">'
+                '<h2 class="sp-card-h">Port map</h2><span class="sp-pm-sum"></span></summary>'
+                '<div class="sp-pm-body"><p class="sp-pm-note">Loading…</p></div></details>'
+                f'<script type="application/json" id="sp-pm-data">{_js(d)}</script></section>')
+
     def url(self, u):
         """Keep device-relative and same-device absolute URLs inside the proxy."""
         u = (u or "").strip()
@@ -1036,6 +1075,9 @@ class Renderer:
         quick = self.quick_selects()
         test_banner, test_badge = self.test_banner()
         cards = [self.section(s, n) for n, s in enumerate(self.p.sections)]
+        pm = self.port_map(ctx)
+        if pm:
+            cards.insert(0, pm)
         missing = [c.i for c in self.p.ctls if c.i not in self.used]
         if missing:
             raise CannotReskin(f"{len(missing)} control(s) could not be placed")
@@ -1075,6 +1117,7 @@ class Renderer:
 <div id="sp-toast" role="status"></div>
 <script>window.SP={{"target":{_js(ctx["target"])},"path":{_js(ctx["path"])},"liveUrl":{_js(ctx.get("live_url", ""))},"charset":{_js(self.p.charset or ctx.get("charset") or "windows-1252")},"quick":[{quick_js}]}};</script>
 <script src="{E(static_url(ctx, "reskin.js"))}"></script>
+{f'<script src="{E(static_url(ctx, "portmap.js"))}"></script>' if pm else ""}
 </body></html>"""
 
 

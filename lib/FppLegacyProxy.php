@@ -69,6 +69,14 @@ class FppLegacyProxy
         $cfg['devices'] = array_values((array) ($cfg['devices'] ?? array()));
         $cfg['fppOverrides'] = (array) ($cfg['fppOverrides'] ?? array());
         $cfg['views'] = (array) ($cfg['views'] ?? array());
+        $cfg['ports'] = (array) ($cfg['ports'] ?? array());
+        // Older versions stored the view for every device ever switched, even when
+        // it matched the default, which pinned it after the default changed. An
+        // entry equal to the default carries no choice, so drop it.
+        $default = $this->defaultView();
+        $cfg['views'] = array_filter($cfg['views'], function ($v) use ($default) {
+            return in_array($v, array('modern', 'classic'), true) && $v !== $default;
+        });
         return $cfg;
     }
 
@@ -78,6 +86,9 @@ class FppLegacyProxy
         $out = $this->config;
         $out['fppOverrides'] = (object) $out['fppOverrides'];
         $out['views'] = (object) $out['views'];
+        $out['ports'] = (object) array_map(function ($l) {
+            return (object) $l;
+        }, $out['ports']);
         $ok = @file_put_contents($tmp, json_encode($out, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)) !== false
             && @rename($tmp, $this->configFile);
         if (!$ok) {
@@ -294,14 +305,56 @@ class FppLegacyProxy
 
     public function viewFor($target)
     {
-        $v = $this->config['views'][$target] ?? $this->setting('defaultView');
+        $v = $this->config['views'][$target] ?? $this->defaultView();
         return $v === 'classic' ? 'classic' : 'modern';
     }
 
+    /** The plugin-wide default view (Modern unless changed under Settings). */
+    public function defaultView()
+    {
+        return $this->setting('defaultView') === 'classic' ? 'classic' : 'modern';
+    }
+
+    /**
+     * Remember a device's view only when it differs from the default, so a device
+     * switched back to the default follows any later change of the default.
+     */
     public function setView($target, $view)
     {
-        $this->config['views'][$target] = $view;
+        if ($view === $this->defaultView()) {
+            unset($this->config['views'][$target]);
+        } else {
+            $this->config['views'][$target] = $view;
+        }
         return $this->saveConfig();
+    }
+
+    /** Optional names for a device's output ports ("1-1" => "Roof line"), shown on its port map. */
+    public function portLabels($target)
+    {
+        return (array) ($this->config['ports'][$target] ?? array());
+    }
+
+    public function savePortLabels($target, $labels)
+    {
+        $clean = array();
+        foreach ((array) $labels as $port => $name) {
+            $port = (string) $port;
+            $name = trim(preg_replace('/[\x00-\x1F\x7F]+/', ' ', (string) $name));
+            if ($name === '' || !preg_match('/^[0-9A-Za-z][0-9A-Za-z._-]{0,15}$/', $port)) {
+                continue;
+            }
+            $clean[$port] = self::cut($name, 40);
+            if (count($clean) >= 64) {
+                break;
+            }
+        }
+        if ($clean) {
+            $this->config['ports'][$target] = $clean;
+        } else {
+            unset($this->config['ports'][$target]);
+        }
+        return $this->saved('Port names saved.');
     }
 
     // -------------------------------------------------- device HTTP client
