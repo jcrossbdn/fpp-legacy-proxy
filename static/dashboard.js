@@ -26,6 +26,73 @@
     return j;
   }
 
+  // ---------------------------------------------------------------- helpers
+  const sourceText = (d) => [
+    d.source === "manual" ? "Manual" : "",
+    d.source === "fpp" || d.inFpp ? "FPP proxy" : "",
+    d.discovered ? "Discovered" : "",
+  ].filter(Boolean).join(" · ");
+  const OPEN_TEXT = { plugin: "Opens in this plugin", fpp: "Opens through FPP's proxy", direct: "Opens the device directly" };
+  // The plugin's own page stays in this tab (it has a link back); other pages open a new tab.
+  function openLink(d, cls) {
+    const a = document.createElement("a");
+    a.className = "buttons btn-success flp-open" + (cls ? " " + cls : "");
+    a.href = d.launch || d.url;
+    if (d.open && d.open !== "plugin") { a.target = "_blank"; a.rel = "noopener"; }
+    a.innerHTML = '<i class="fas fa-external-link-alt"></i> Open';
+    a.title = `${OPEN_TEXT[d.open] || OPEN_TEXT.plugin}: ${d.target}`;
+    return a;
+  }
+  const overridable = (d) => d.source === "fpp" || d.source === "discovered";
+
+  // --------------------------------------------------------------- launcher
+  function renderLaunch() {
+    const box = $("flpLaunch");
+    const q = $("flpFilter").value.trim().toLowerCase();
+    const shown = devices.filter((d) => !d.hidden &&
+      (!q || `${d.name} ${d.target} ${d.type || ""}`.toLowerCase().includes(q)));
+    box.innerHTML = "";
+    if (!shown.length) {
+      box.innerHTML = devices.some((d) => !d.hidden)
+        ? '<div class="flp-empty">No devices match the filter.</div>'
+        : '<div class="flp-empty">No devices yet. Add them on the <a href="#configure">Configure</a> tab.</div>';
+      return;
+    }
+    const head = document.createElement("div");
+    head.className = "flp-lrow flp-lhead";
+    head.innerHTML = "<span>Name</span><span>Source</span><span>IP</span><span></span>";
+    box.appendChild(head);
+    for (const d of shown) {
+      const r = document.createElement("div");
+      r.className = "flp-lrow";
+      r.innerHTML = '<span class="flp-lname"></span><span class="flp-lsrc"></span><code class="flp-lip"></code><span class="flp-lgo"></span>';
+      r.querySelector(".flp-lname").textContent = d.name;
+      if (d.type) {
+        const t = document.createElement("small");
+        t.className = "flp-ltype"; t.textContent = d.type;
+        r.querySelector(".flp-lname").appendChild(t);
+      }
+      r.querySelector(".flp-lsrc").textContent = sourceText(d);
+      r.querySelector(".flp-lip").textContent = d.target;
+      r.querySelector(".flp-lgo").appendChild(openLink(d));
+      box.appendChild(r);
+    }
+  }
+
+  // ----------------------------------------------------------------- tabs
+  function showTab(which) {
+    const cfg = which === "configure";
+    $("flpLaunchPane").hidden = cfg;
+    $("flpConfigPane").hidden = !cfg;
+    $("flpTabLaunch").setAttribute("aria-selected", String(!cfg));
+    $("flpTabConfig").setAttribute("aria-selected", String(cfg));
+    if (cfg) checkStatus();
+  }
+  $("flpTabLaunch").onclick = () => { history.replaceState(null, "", location.pathname + location.search); showTab("launch"); };
+  $("flpTabConfig").onclick = () => { history.replaceState(null, "", "#configure"); showTab("configure"); };
+  window.addEventListener("hashchange", () => showTab(location.hash === "#configure" ? "configure" : "launch"));
+  $("flpFilter").oninput = renderLaunch;
+
   // ---------------------------------------------------------------- render
   function row(d) {
     const el = document.createElement("div");
@@ -40,27 +107,27 @@
     el.querySelector(".flp-name").textContent = d.name;
     const badge = document.createElement("span");
     badge.className = "flp-badge";
-    badge.textContent = d.source === "fpp" ? "FPP proxy" : (d.inFpp ? "Manual · also in FPP" : "Manual");
+    badge.textContent = sourceText(d);
     el.querySelector(".flp-name").appendChild(badge);
-    if (d.view === "classic") {
+    if (d.open && d.open !== "plugin") {
+      const b = document.createElement("span");
+      b.className = "flp-badge"; b.textContent = d.open === "fpp" ? "Opens via FPP proxy" : "Opens directly";
+      el.querySelector(".flp-name").appendChild(b);
+    } else if (d.view === "classic") {
       const b = document.createElement("span");
       b.className = "flp-badge"; b.textContent = "Classic view";
       el.querySelector(".flp-name").appendChild(b);
     }
     el.querySelector(".flp-target").textContent = d.target;
-    if (d.notes && d.notes !== d.name) el.querySelector(".flp-extra").textContent = " · " + d.notes;
+    const extra = [d.type, d.notes && d.notes !== d.name ? d.notes : ""].filter(Boolean).join(" · ");
+    if (extra) el.querySelector(".flp-extra").textContent = " · " + extra;
 
     const btns = el.querySelector(".flp-btns");
-    const open = document.createElement("a");
-    open.className = "buttons btn-success flp-open";
-    open.href = d.url;
-    open.innerHTML = '<i class="fas fa-external-link-alt"></i> Open';
-    open.title = "Open " + d.target;
-    btns.appendChild(open);
+    btns.appendChild(openLink(d));
 
-    const edit = button("fas fa-pen", d.source === "fpp" ? "Rename" : "Edit", () => showForm(d));
+    const edit = button("fas fa-pen", overridable(d) ? "Rename" : "Edit", () => showForm(d));
     btns.appendChild(edit);
-    if (d.source === "fpp") {
+    if (overridable(d)) {
       btns.appendChild(button(d.hidden ? "fas fa-eye" : "fas fa-eye-slash", d.hidden ? "Show" : "Hide",
         () => save("POST", "/devices/fpp", { target: d.target, hidden: !d.hidden })));
     } else {
@@ -87,7 +154,7 @@
     const list = $("flpList");
     list.innerHTML = "";
     if (!shown.length) {
-      list.innerHTML = '<div class="flp-empty">No devices yet. Use <b>Add device</b>, or add controllers in FPP\'s Proxy Settings.</div>';
+      list.innerHTML = '<div class="flp-empty">No devices yet. Use <b>Add device</b>, add controllers in FPP\'s Proxy Settings, or switch on discovered devices below.</div>';
     }
     shown.forEach((d) => list.appendChild(row(d)));
     $("flpHiddenWrap").classList.toggle("hidden", !hidden.length);
@@ -95,12 +162,20 @@
     const hl = $("flpHiddenList");
     hl.innerHTML = "";
     hidden.forEach((d) => hl.appendChild(row(d)));
-    checkStatus();
+    renderLaunch();
+    if (!$("flpConfigPane").hidden) checkStatus();
   }
 
   // One status check at a time, so busy controllers aren't hammered.
+  let checking = false;
   async function checkStatus() {
+    if (checking) return;
+    checking = true;
+    try { await checkEach(); } finally { checking = false; }
+  }
+  async function checkEach() {
     for (const el of document.querySelectorAll("#flpList .flp-dev")) {
+      if (!el.isConnected) return;
       const target = el.querySelector(".flp-target").textContent;
       const dot = el.querySelector(".flp-dot");
       try {
@@ -117,6 +192,7 @@
       const j = await call("GET", "/devices");
       devices = j.devices || [];
       $("flpFppCount").textContent = j.fppProxiesCount;
+      $("flpDiscCount").textContent = j.discoveredCount ?? 0;
       const warn = $("flpStorageWarn");
       warn.classList.toggle("hidden", j.storageWritable !== false);
       $("flpStoragePath").textContent = j.storagePath || "";
@@ -127,6 +203,8 @@
       const d = document.createElement("div");
       d.className = "flp-empty"; d.textContent = "Couldn't load devices: " + e.message;
       $("flpList").appendChild(d);
+      $("flpLaunch").innerHTML = "";
+      $("flpLaunch").appendChild(d.cloneNode(true));
     }
   }
 
@@ -141,7 +219,7 @@
 
   // ------------------------------------------------------------------ form
   function showForm(d) {
-    const fpp = d && d.source === "fpp";
+    const fpp = d && overridable(d);
     $("flpFormTitle").textContent = !d ? "Add device" : fpp ? `Rename ${d.target}` : `Edit ${d.name}`;
     $("flpId").value = d && !fpp ? d.id : "";
     $("flpKind").value = fpp ? "fpp" : "manual";
@@ -149,6 +227,7 @@
     $("flpHost").value = d ? d.host : "";
     $("flpPort").value = d && d.port !== 80 ? d.port : "";
     $("flpNotes").value = d && !fpp ? d.notes : "";
+    $("flpOpen").value = d ? (d.open || "plugin") : "plugin";
     $("flpHost").required = !fpp;
     ["flpHostField", "flpPortField", "flpNotesField"].forEach((id) => $(id).classList.toggle("hidden", fpp));
     $("flpForm").classList.remove("hidden");
@@ -162,11 +241,11 @@
     e.preventDefault();
     let ok;
     if ($("flpKind").value === "fpp") {
-      ok = await save("POST", "/devices/fpp", { target: $("flpForm").dataset.target, name: $("flpName").value });
+      ok = await save("POST", "/devices/fpp", { target: $("flpForm").dataset.target, name: $("flpName").value, open: $("flpOpen").value });
     } else {
       ok = await save("POST", "/devices", {
         id: $("flpId").value, name: $("flpName").value, host: $("flpHost").value.trim(),
-        port: $("flpPort").value, notes: $("flpNotes").value,
+        port: $("flpPort").value, notes: $("flpNotes").value, open: $("flpOpen").value,
       });
     }
     if (ok) hideForm();
@@ -174,6 +253,7 @@
   $("flpAddBtn").onclick = () => showForm(null);
   $("flpCancel").onclick = hideForm;
   $("flpRefresh").onclick = load;
+  $("flpRefresh2").onclick = load;
 
   // Settings are saved by FPP's own PrintSetting* helpers; refresh the list after a change
   // (e.g. turning the FPP Proxy Settings list on or off).
@@ -181,5 +261,6 @@
   // (load() runs last; every element above exists in devices.php, and load()
   //  reports its own failures in the list instead of leaving "Loading…".)
 
+  showTab(location.hash === "#configure" ? "configure" : "launch");
   load();
 })();
