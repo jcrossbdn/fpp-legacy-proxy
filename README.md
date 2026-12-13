@@ -16,9 +16,11 @@ Other controllers work through the generic engine. A page that can't be redrawn 
 
 ## Features
 
-- **Device list on the plugin page:**
-  - Add, edit and remove controllers, each with a one-tap **Open** link and an online/offline dot.
-  - Controllers from FPP's **Proxy Settings** page appear automatically. You can rename or hide them here.
+- **Launcher:** the plugin opens on a **Devices** tab listing every controller (name, where it came from, IP) with an **Open** button, so it doubles as a bookmark page for all your controllers, not just legacy ones.
+- **Configure tab:**
+  - Add, edit and remove controllers, with an online/offline dot for each.
+  - Controllers from FPP's **Proxy Settings** page appear automatically. Optionally, so do the controllers and FPP systems FPP has **discovered** (Status → FPP Systems). You can rename or hide either kind.
+  - Choose per device how **Open** works: this plugin's modern page, FPP's proxy, or a direct link.
 - **Modern view**, built for phones first and laid out for desktops:
   - IP addresses as `192 . 168 . 1 . 50` boxes; radio buttons as toggles.
   - Test modes as one-tap buttons.
@@ -57,14 +59,29 @@ sudo fpp-legacy-proxy/scripts/fpp_install.sh
 
 ## Using the plugin
 
-### Adding controllers
+### Devices tab (launcher)
 
-1. Open **Status/Control → Legacy Controller Proxy**.
+**Status/Control → Legacy Controller Proxy** opens on the **Devices** tab: every device that isn't hidden, with its name (and type, for discovered devices), its source (**Manual**, **FPP proxy**, **Discovered**, or a combination) and its IP, plus an **Open** button. Type in the filter box to narrow the list by name, IP or type.
+
+### Adding controllers (Configure tab)
+
+1. Open **Status/Control → Legacy Controller Proxy** and choose the **Configure** tab (or go straight to `…&page=devices.php#configure`).
 2. Controllers already in FPP's **Proxy Settings** (Status/Control → Proxy Settings) are listed automatically and tagged **FPP proxy**. Use **Rename** to give one a friendlier name, or **Hide** to tuck it away. Hidden devices sit in a collapsed list at the bottom, where **Show** brings them back.
 3. For any other controller, use **Add device**: a name, its IP address or host name, and optionally a port (default 80) and notes. These are tagged **Manual** and can be edited or removed.
-4. If a manual device is also in FPP's Proxy Settings, it's listed once, tagged **Manual · also in FPP**.
+4. To also list everything FPP has found on the network (Falcon, ESPixelStick, other FPP players, SanDevices…), turn on **Include devices FPP has discovered** under Settings. They're tagged **Discovered** and can be renamed or hidden like FPP proxy devices. FPP itself, and link-local or IPv6-only addresses, are left out.
+5. A device that comes from more than one place is listed once, e.g. **Manual · FPP proxy · Discovered**. Renames and hides are kept by IP, so they stick even if a device drops off the discovered list for a while.
 
 Only controllers in this list can be reached through the plugin.
+
+### How Open works
+
+Each device has an **Open with** choice (under **Edit** or **Rename** on the Configure tab):
+
+| Open with | Opens | Default for |
+|---|---|---|
+| This plugin | The modern (or classic) page drawn by this plugin, in the same tab | Manual and FPP proxy devices; discovered SanDevices and DIYLEDExpress controllers |
+| FPP proxy | The device's own page through FPP, `/proxy/<ip>/`, in a new tab. The device must be in FPP's Proxy Settings. | — |
+| Direct link | `http://<ip>/` in a new tab. Your browser must be able to reach the device. | Other discovered devices (Falcon, ESPixelStick, FPP, …) |
 
 ### Opening a controller
 
@@ -148,6 +165,7 @@ Settings are standard FPP plugin settings (saved to `config/plugin.fpp-legacy-pr
 | Setting | What it does |
 |---|---|
 | Include devices from FPP's Proxy Settings | Merge FPP's proxy list into the device list (default on) |
+| Include devices FPP has discovered | Merge FPP's discovered systems (Status → FPP Systems) into the device list (default off) |
 | Default view | Modern or Classic for devices you haven't switched individually |
 | Device response timeout | How long to wait for a slow controller (default 20 s, 2–120) |
 
@@ -163,9 +181,9 @@ Settings are standard FPP plugin settings (saved to `config/plugin.fpp-legacy-pr
 
 ## Data and privacy
 
-- **Storage:** settings are in `config/plugin.fpp-legacy-proxy`. Devices, renames/hides of FPP devices, per-device view choices and port names are in `plugindata/fpp-legacy-proxy/config.json`. A Reinstall keeps both; Uninstall removes both.
+- **Storage:** settings are in `config/plugin.fpp-legacy-proxy`. Devices, renames/hides/Open-with choices of FPP proxy and discovered devices, per-device view choices and port names are in `plugindata/fpp-legacy-proxy/config.json`. A Reinstall keeps both; Uninstall removes both.
 - **Logs:** `logs/plugin-fpp-legacy-proxy.log`.
-- **Network:** the plugin talks only to the controllers you list, or that are in FPP's Proxy Settings, on your network.
+- **Network:** the plugin talks only to the controllers you list, that are in FPP's Proxy Settings, or (if switched on) that FPP has discovered, on your network. It reads the discovered list from FPP itself (fppd's MultiSync list on the same box).
 - **Access:** like FPP's own Proxy feature, anyone who can reach FPP's web UI can reach those controllers through it.
 - **Other websites can't use it:** changes (saving a controller setting, editing the device list) are refused when the browser reports that another website sent them, so a page open in another tab can't make your browser reboot a controller through FPP.
 
@@ -184,9 +202,9 @@ Settings are standard FPP plugin settings (saved to `config/plugin.fpp-legacy-pr
 
 | Route | Purpose |
 |---|---|
-| `GET devices` | Merged device list (yours + FPP Proxy Settings) |
+| `GET devices` | Merged device list (yours + FPP Proxy Settings + discovered) |
 | `POST devices`, `POST devices/delete` | Add/update, remove your devices |
-| `POST devices/fpp` | Rename/hide an FPP-sourced device |
+| `POST devices/fpp` | Rename, hide or set Open with for an FPP proxy or discovered device |
 | `GET status/:target` | Quick reachability check |
 | `GET live/:target?path=/` | Current read-only values (Live mode) |
 | `POST view/:target/:mode` | Switch a device between modern and classic |
