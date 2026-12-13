@@ -19,6 +19,7 @@ class FppLegacyProxy
     // Keep these defaults in step with the PrintSetting* defaults in devices.php.
     const DEFAULT_SETTINGS = array(
         'includeFppProxies' => '1',
+        'includeDiscovered' => '0',
         'defaultView' => 'modern',
         'readTimeout' => '20',
     );
@@ -121,6 +122,11 @@ class FppLegacyProxy
         return $this->setting('includeFppProxies') === '1';
     }
 
+    public function includeDiscovered()
+    {
+        return $this->setting('includeDiscovered') === '1';
+    }
+
     public function readTimeout()
     {
         $t = (int) $this->setting('readTimeout');
@@ -190,7 +196,63 @@ class FppLegacyProxy
     }
 
     // ------------------------------------------------------- merged devices
-    public function devices()
+    // MultiSync type ids whose web pages this plugin re-skins (FPP's MultiSync.h).
+    const LEGACY_TYPES = array(0xFC /* DIYLEDExpress */, 0xFF /* SanDevices */);
+    const OPEN_MODES = array('plugin', 'fpp', 'direct');
+
+    private $fppCache = null;
+    private $discCache = null;
+
+    /**
+     * Controllers and FPP systems FPP has discovered (Status > FPP Systems), from
+     * fppd's MultiSync list. One entry per device, IPv4 only; this FPP itself,
+     * loopback and link-local addresses are skipped.
+     */
+    public function discovered()
+    {
+        if ($this->discCache !== null) {
+            return $this->discCache;
+        }
+        $raw = false;
+        foreach (array('http://127.0.0.1:32322/fppd/multiSyncSystems', 'http://127.0.0.1/api/fppd/multiSyncSystems') as $url) {
+            $ctx = stream_context_create(array('http' => array('timeout' => 2)));
+            $raw = @file_get_contents($url, false, $ctx);
+            if ($raw !== false) {
+                break;
+            }
+        }
+        $j = $raw !== false ? json_decode($raw, true) : null;
+        $out = array();
+        foreach ((array) ($j['systems'] ?? array()) as $sys) {
+            $ip = (string) ($sys['address'] ?? '');
+            if (!empty($sys['local']) || !filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) || self::hostIsBlocked($ip)) {
+                continue;
+            }
+            $key = !empty($sys['uuid']) ? 'u:' . $sys['uuid'] : (!empty($sys['hostname']) ? 'h:' . strtolower($sys['hostname']) : 'a:' . $ip);
+            if (isset($out[$key])) {
+                continue;
+            }
+            $host = (string) ($sys['hostname'] ?? '');
+            $out[$key] = array(
+                'host' => $ip, 'port' => 80,
+                'hostname' => $host !== $ip ? self::cut($host, 64) : '',
+                'type' => self::cut((string) ($sys['type'] ?? ''), 48),
+                'typeId' => (int) ($sys['typeId'] ?? 0),
+            );
+        }
+        return $this->discCache = array_values($out);
+    }
+
+    public function fppList()
+    {
+        return $this->fppCache !== null ? $this->fppCache : ($this->fppCache = $this->fppProxies());
+    }
+
+    /**
+     * Your devices, plus (if switched on) FPP's Proxy Settings and FPP's discovered
+     * devices, merged by address. $withDiscovered=false skips the MultiSync lookup.
+     */
+    public function devices($withDiscovered = true)
     {
         $byTarget = array();
         foreach ($this->config['devices'] as $d) {
@@ -198,11 +260,12 @@ class FppLegacyProxy
             $byTarget[$t] = array(
                 'id' => $d['id'], 'name' => $d['name'], 'host' => $d['host'], 'port' => (int) $d['port'],
                 'target' => $t, 'notes' => $d['notes'] ?? '', 'source' => 'manual',
-                'inFpp' => false, 'hidden' => false,
+                'inFpp' => false, 'discovered' => false, 'hidden' => false,
+                'open' => in_array($d['open'] ?? '', self::OPEN_MODES, true) ? $d['open'] : 'plugin',
             );
         }
         if ($this->includeFpp()) {
-            foreach ($this->fppProxies() as $p) {
+            foreach ($this->fppList() as $p) {
                 $t = self::target($p['host'], $p['port']);
                 if (isset($byTarget[$t])) {
                     $byTarget[$t]['inFpp'] = true;
@@ -213,8 +276,30 @@ class FppLegacyProxy
                     'id' => 'fpp:' . $t,
                     'name' => ($ov['name'] ?? '') !== '' ? $ov['name'] : ($p['description'] !== '' ? $p['description'] : $p['host']),
                     'host' => $p['host'], 'port' => $p['port'], 'target' => $t,
-                    'notes' => $p['description'], 'source' => 'fpp', 'inFpp' => true,
+                    'notes' => $p['description'], 'source' => 'fpp', 'inFpp' => true, 'discovered' => false,
                     'hidden' => !empty($ov['hidden']), 'pending' => $p['pending'],
+                    'open' => in_array($ov['open'] ?? '', self::OPEN_MODES, true) ? $ov['open'] : 'plugin',
+                );
+            }
+        }
+        if ($withDiscovered && $this->includeDiscovered()) {
+            foreach ($this->discovered() as $p) {
+                $t = self::target($p['host'], $p['port']);
+                if (isset($byTarget[$t])) {
+                    $byTarget[$t]['discovered'] = true;
+                    $byTarget[$t]['type'] = $p['type'];
+                    continue;
+                }
+                $ov = (array) ($this->config['fppOverrides'][$t] ?? array());
+                $legacy = in_array($p['typeId'], self::LEGACY_TYPES, true);
+                $byTarget[$t] = array(
+                    'id' => 'disc:' . $t,
+                    'name' => ($ov['name'] ?? '') !== '' ? $ov['name'] : ($p['hostname'] !== '' ? $p['hostname'] : $p['host']),
+                    'host' => $p['host'], 'port' => $p['port'], 'target' => $t,
+                    'notes' => $p['hostname'], 'type' => $p['type'], 'source' => 'discovered',
+                    'inFpp' => false, 'discovered' => true, 'hidden' => !empty($ov['hidden']),
+                    // Old SanDevices / DIYLEDExpress pages get the re-skin; everything else opens as-is.
+                    'open' => in_array($ov['open'] ?? '', self::OPEN_MODES, true) ? $ov['open'] : ($legacy ? 'plugin' : 'direct'),
                 );
             }
         }
@@ -222,6 +307,9 @@ class FppLegacyProxy
         foreach ($list as &$d) {
             $d['url'] = self::API . '/d/' . $d['target'] . '/';
             $d['view'] = $this->viewFor($d['target']);
+            $d['fppUrl'] = '/proxy/' . $d['target'] . '/';
+            $d['directUrl'] = 'http://' . $d['target'] . '/';
+            $d['launch'] = $d['open'] === 'fpp' ? $d['fppUrl'] : ($d['open'] === 'direct' ? $d['directUrl'] : $d['url']);
         }
         usort($list, function ($a, $b) {
             return strnatcasecmp($a['name'], $b['name']);
@@ -232,9 +320,15 @@ class FppLegacyProxy
     /** The allow-list: only devices you added, or FPP's Proxy Settings list. */
     public function findDevice($target)
     {
-        foreach ($this->devices() as $d) {
-            if ($d['target'] === $target) {
-                return $d;
+        // Try the cheap sources first; ask fppd for its MultiSync list only if needed.
+        foreach (array(false, true) as $withDiscovered) {
+            if ($withDiscovered && !$this->includeDiscovered()) {
+                break;
+            }
+            foreach ($this->devices($withDiscovered) as $d) {
+                if ($d['target'] === $target) {
+                    return $d;
+                }
             }
         }
         return null;
@@ -257,8 +351,9 @@ class FppLegacyProxy
                 return array(false, 'That device is already in the list.');
             }
         }
+        $open = in_array($in['open'] ?? '', self::OPEN_MODES, true) ? $in['open'] : 'plugin';
         $rec = array('id' => $id !== '' ? $id : bin2hex(random_bytes(4)), 'name' => $name !== '' ? $name : $t[0],
-            'host' => $t[0], 'port' => $t[1], 'notes' => $notes);
+            'host' => $t[0], 'port' => $t[1], 'notes' => $notes, 'open' => $open);
         $found = false;
         foreach ($this->config['devices'] as &$d) {
             if ($d['id'] === $id && $id !== '') {
@@ -298,6 +393,9 @@ class FppLegacyProxy
         }
         if (array_key_exists('hidden', $in)) {
             $ov['hidden'] = (bool) $in['hidden'];
+        }
+        if (array_key_exists('open', $in) && in_array($in['open'], self::OPEN_MODES, true)) {
+            $ov['open'] = $in['open'];
         }
         $this->config['fppOverrides'][$key] = $ov;
         return $this->saved('Saved.');
