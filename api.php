@@ -2,10 +2,12 @@
 /**
  * fpp-legacy-proxy API.  All routes live under /api/plugin/fpp-legacy-proxy/
  *
- *   GET  devices                    merged list: your devices + FPP Proxy Settings
- *   POST devices                    add / update one of your devices  {id?, name, host, port?, notes?}
+ *   GET  devices                    merged list: your devices + FPP Proxy Settings + discovered
+ *   POST devices                    add / update one of your devices  {id?, name, host, port?, notes?, open?}
  *   POST devices/delete             remove one of your devices        {id}
- *   POST devices/fpp                rename or hide an FPP-sourced one {target, name?, hidden?}
+ *   POST devices/fpp                rename, hide or set how to open an FPP-proxy or discovered
+ *                                   device {target, name?, hidden?, open?}
+ *   (open: "plugin" = this plugin's page, "fpp" = FPP's /proxy/, "direct" = http://device/)
  *   GET  status/:target             quick TCP reachability check
  *   GET  live/:target?path=/        current read-only values (Live mode)
  *   POST view/:target/:mode?next=   switch a device between modern and classic view
@@ -162,7 +164,9 @@ function fpplegacyproxy_devices()
         'status' => true,
         'devices' => $lp->devices(),
         'includeFpp' => $lp->includeFpp(),
-        'fppProxiesCount' => count($lp->fppProxies()),
+        'fppProxiesCount' => count($lp->fppList()),
+        'includeDiscovered' => $lp->includeDiscovered(),
+        'discoveredCount' => count($lp->discovered()),
         'storageWritable' => $lp->storageWritable(),
         'storagePath' => $lp->dataDir,
     ), JSON_INVALID_UTF8_SUBSTITUTE);
@@ -279,7 +283,7 @@ function fpplegacyproxy_device_page()
     $d = $lp->findDevice($target);
     if (!$d) {
         return fpplegacyproxy_error_page($lp, 'Device not in your list',
-            "$target isn't one of your devices or in FPP's Proxy Settings. Add it on the Legacy Controller Proxy page first.", 403);
+            "$target isn't in the Legacy Controller Proxy device list. Add it on the Legacy Controller Proxy page first.", 403);
     }
     $base = $d['url'];
     $sub = ltrim(strtok($pathQs, '?'), '/');
