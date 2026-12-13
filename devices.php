@@ -8,9 +8,26 @@ $flpV = function ($f) { return '&v=' . @filemtime(__DIR__ . '/static/' . $f); };
 <link rel="stylesheet" href="<?= $flpStatic ?>dashboard.css<?= $flpV('dashboard.css') ?>">
 
 <div id="flp" class="container-fluid flp">
+  <div class="flp-tabs" role="tablist">
+    <button type="button" role="tab" class="flp-tab" id="flpTabLaunch" aria-controls="flpLaunchPane" aria-selected="true"><i class="fas fa-th-list"></i> Devices</button>
+    <button type="button" role="tab" class="flp-tab" id="flpTabConfig" aria-controls="flpConfigPane" aria-selected="false"><i class="fas fa-cog"></i> Configure</button>
+  </div>
+
+  <!-- launcher: the default tab -->
+  <div id="flpLaunchPane" role="tabpanel" aria-labelledby="flpTabLaunch">
+    <div class="backdrop">
+      <div class="flp-list-head">
+        <input type="search" class="form-control flp-filter" id="flpFilter" placeholder="Filter by name or IP" aria-label="Filter devices">
+        <button type="button" class="buttons btn-sm" id="flpRefresh2" title="Refresh list"><i class="fas fa-sync"></i></button>
+      </div>
+      <div id="flpLaunch" class="flp-launch" aria-live="polite"><div class="flp-empty">Loading…</div></div>
+    </div>
+  </div>
+
+  <div id="flpConfigPane" role="tabpanel" aria-labelledby="flpTabConfig" hidden>
   <div class="flp-head">
     <div>
-      <div class="flp-sub">Modern, phone-friendly pages for older E1.31 / sACN controllers. Settings are sent to each controller exactly as its own page would send them.</div>
+      <div class="flp-sub">Modern, phone-friendly pages for older E1.31 / sACN controllers, and one place to open every controller FPP knows about. Settings are sent to each controller exactly as its own page would send them.</div>
     </div>
     <button type="button" class="buttons btn-success flp-add-btn" id="flpAddBtn"><i class="fas fa-plus"></i> Add device</button>
   </div>
@@ -33,6 +50,12 @@ $flpV = function ($f) { return '&v=' . @filemtime(__DIR__ . '/static/' . $f); };
           <input type="text" class="form-control" id="flpHost" maxlength="253" placeholder="192.168.1.50" inputmode="url" required></label>
         <label class="flp-field flp-port" id="flpPortField"><span>Port</span>
           <input type="number" class="form-control" id="flpPort" min="1" max="65535" placeholder="80"></label>
+        <label class="flp-field" id="flpOpenField"><span>Open with</span>
+          <select class="form-control" id="flpOpen">
+            <option value="plugin">This plugin (modern page)</option>
+            <option value="fpp">FPP proxy</option>
+            <option value="direct">Direct link</option>
+          </select></label>
         <label class="flp-field flp-wide" id="flpNotesField"><span>Notes (optional)</span>
           <input type="text" class="form-control" id="flpNotes" maxlength="200" placeholder="e.g. Model E681, roof line"></label>
       </div>
@@ -51,7 +74,7 @@ $flpV = function ($f) { return '&v=' . @filemtime(__DIR__ . '/static/' . $f); };
     </div>
     <div id="flpList" class="flp-list" aria-live="polite"><div class="flp-empty">Loading…</div></div>
     <details id="flpHiddenWrap" class="flp-hidden-wrap hidden">
-      <summary>Hidden FPP proxy devices (<span id="flpHiddenCount">0</span>)</summary>
+      <summary>Hidden devices (<span id="flpHiddenCount">0</span>)</summary>
       <div id="flpHiddenList" class="flp-list"></div>
     </details>
   </div>
@@ -65,6 +88,14 @@ $flpV = function ($f) { return '&v=' . @filemtime(__DIR__ . '/static/' . $f); };
         <?php PrintSettingCheckbox("Include devices from FPP's Proxy Settings", "includeFppProxies", 0, 0, "1", "0",
             "fpp-legacy-proxy", "fpplegacyproxySettingChanged", "1"); ?>
         <span class="flp-note">(<span id="flpFppCount">0</span> found)</span>
+      </div>
+    </div>
+    <div class="row flp-setting">
+      <div class="col-md-5 col-lg-4"><b>Include devices FPP has discovered</b> (<a href="multisync.php">FPP Systems</a>)</div>
+      <div class="col-md">
+        <?php PrintSettingCheckbox("Include devices FPP has discovered", "includeDiscovered", 0, 0, "1", "0",
+            "fpp-legacy-proxy", "fpplegacyproxySettingChanged", "0"); ?>
+        <span class="flp-note">(<span id="flpDiscCount">0</span> found)</span>
       </div>
     </div>
     <div class="row flp-setting">
@@ -83,7 +114,9 @@ $flpV = function ($f) { return '&v=' . @filemtime(__DIR__ . '/static/' . $f); };
             "fpplegacyproxySettingChanged", "", "number"); ?> seconds
       </div>
     </div>
-    <div class="flp-note"><b>Modern</b> redraws each device page for phones and desktops and falls back to Classic automatically if a page can't be redrawn. <b>Classic</b> shows the device's own page, tidied up. Each device can be switched between Modern and Classic from its own page (⋯ menu). Only devices listed here can be reached through this plugin.</div>
+    <div class="flp-note"><b>Modern</b> redraws each device page for phones and desktops and falls back to Classic automatically if a page can't be redrawn. <b>Classic</b> shows the device's own page, tidied up. Each device can be switched between Modern and Classic from its own page (⋯ menu). Only devices listed here can be reached through this plugin.<br>
+      <b>Open with</b> (per device, under Edit or Rename): <b>This plugin</b> shows the modern page; <b>FPP proxy</b> opens the device's own page through FPP (it must be in FPP's Proxy Settings); <b>Direct link</b> opens <code>http://device/</code> in a new tab. Discovered SanDevices and DIYLEDExpress controllers open in this plugin; other discovered devices use a direct link.</div>
+  </div>
   </div>
 </div>
 
