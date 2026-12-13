@@ -48,3 +48,32 @@
 
 .flp-setting { align-items: center; margin-bottom: .75rem; row-gap: .25rem; }
 .flp-setting input[type='checkbox'] { width: 1.25rem; height: 1.25rem; vertical-align: middle; }
+
+/* tabs */
+.flp-tabs { display: flex; gap: .25rem; border-bottom: 1px solid var(--fpp-border); margin: var(--fpp-sp-md, .75rem) 0; }
+.flp-tab { background: none; border: 0; border-bottom: 3px solid transparent; margin-bottom: -1px; padding: .6rem 1rem;
+  min-height: 44px; color: var(--fpp-text-secondary); font-weight: var(--fpp-fw-semibold, 600); cursor: pointer; }
+.flp-tab[aria-selected='true'] { color: var(--fpp-text-primary); border-bottom-color: var(--bs-primary); }
+.flp-tab:hover { color: var(--fpp-text-primary); }
+.flp-tab i { margin-right: .35rem; }
+
+/* launcher */
+.flp-filter { flex: 1 1 auto; max-width: 360px; margin-right: .5rem; }
+.flp-launch { margin-top: var(--fpp-sp-md, .75rem); }
+.flp-lrow { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: .25rem 1rem;
+  align-items: center; padding: .55rem 0; border-top: 1px solid var(--fpp-border); }
+.flp-lhead { border-top: 0; padding-top: 0; font-size: var(--fpp-fs-sm, .875rem); color: var(--fpp-text-secondary);
+  font-weight: var(--fpp-fw-semibold, 600); }
+.flp-lname { font-weight: var(--fpp-fw-semibold, 600); overflow-wrap: anywhere; }
+.flp-ltype { display: block; font-weight: var(--fpp-fw-normal, 400); color: var(--fpp-text-secondary); }
+.flp-lsrc { color: var(--fpp-text-secondary); font-size: var(--fpp-fs-sm, .875rem); }
+.flp-lip { color: inherit; font-family: var(--fpp-font-mono, monospace); overflow-wrap: anywhere; }
+.flp-lgo .buttons { margin: 0; }
+@media (max-width: 599px) {
+  .flp-lhead { display: none; }
+  .flp-lrow { grid-template-columns: minmax(0, 1fr) auto; row-gap: .1rem; }
+  .flp-lname { grid-column: 1; grid-row: 1; }
+  .flp-lsrc { grid-column: 1; grid-row: 2; }
+  .flp-lip { grid-column: 1; grid-row: 3; font-size: var(--fpp-fs-sm, .875rem); color: var(--fpp-text-secondary); }
+  .flp-lgo { grid-column: 2; grid-row: 1 / 4; }
+}
